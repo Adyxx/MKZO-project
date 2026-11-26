@@ -1,0 +1,39 @@
+version: "3.8"
+
+networks:
+  lab:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+services:
+  asterisk:
+    image: andrius/asterisk   # nebo vlastní Dockerfile na bázi debian:12
+    container_name: pbx
+    networks:
+      lab:
+        ipv4_address: 172.28.0.10
+    ports:
+      - "5060:5060/udp"
+      - "5061:5061/tcp"       # TLS
+      - "10000-10100:10000-10100/udp"  # RTP rozsah, zmenšeno pro test
+    volumes:
+      - ./asterisk-config/pjsip.conf:/etc/asterisk/pjsip.conf
+      - ./asterisk-config/extensions.conf:/etc/asterisk/extensions.conf
+    cap_add:
+      - NET_ADMIN            # kvůli fail2ban uvnitř / nebo fail2ban jako separátní service
+
+  sipp:
+    build: ./sipp-docker      # Dockerfile co zkompiluje SIPp s -DUSE_SSL=1 -DUSE_PCAP=1
+    container_name: attacker
+    networks:
+      lab:
+        ipv4_address: 172.28.0.20
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    volumes:
+      - ./sipp-scenarios:/scenarios
+    stdin_open: true
+    tty: true
