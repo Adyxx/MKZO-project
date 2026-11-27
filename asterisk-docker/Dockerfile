@@ -1,4 +1,4 @@
-FROM debian:13
+FROM debian:12
 
 WORKDIR /usr/src
 
@@ -14,18 +14,17 @@ RUN mv asterisk-22* asterisk-src
 
 WORKDIR /usr/src/asterisk-src
 
-RUN cd contrib/scripts && ./install_prereq install
+RUN apt-get update && \
+    cd contrib/scripts && ./install_prereq install && \
+    rm -rf /var/lib/apt/lists/*
 
-# Konfigurace, kompilace, instalace (-j podle počtu jader, uprav dle potřeby)
 RUN ./configure && \
     make -j$(nproc) && \
     make install && \
     make samples
 
-# Vyčistíme defaultní configy, nahradíme vlastními přes volume mount
 RUN rm -f /etc/asterisk/pjsip.conf /etc/asterisk/extensions.conf
 
-# Stáhneme cert-generovací script přímo z Asterisk repa (stejně jako ve cvičení)
 RUN wget -O /usr/local/bin/ast_tls_cert \
     https://raw.githubusercontent.com/asterisk/asterisk/master/contrib/scripts/ast_tls_cert && \
     chmod +x /usr/local/bin/ast_tls_cert
