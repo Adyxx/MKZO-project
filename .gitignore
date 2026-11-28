@@ -1,0 +1,21 @@
+# TLS certificates and private keys
+/certs/*
+!/certs/.gitkeep
+certs/*.key
+certs/*.csr
+certs/*.srl
+
+# Logs
+*.log
+
+# Packet captures
+*.pcap
+*.pcapng
+
+# Temporary files
+*.tmp
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
