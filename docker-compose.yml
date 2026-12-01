@@ -1,5 +1,3 @@
-version: "3.8"
-
 networks:
   lab:
     driver: bridge
@@ -21,6 +19,8 @@ services:
     volumes:
       - ./asterisk-config/pjsip.conf:/etc/asterisk/pjsip.conf
       - ./asterisk-config/extensions.conf:/etc/asterisk/extensions.conf
+      - ./asterisk-config/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./certs:/etc/asterisk/keys:ro
     cap_add:
       - NET_ADMIN # fail2ban
 

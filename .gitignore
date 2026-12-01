@@ -1,0 +1,19 @@
+# TLS certifikaty a privatni klice - NIKDY necommitovat
+certs/*
+
+# Logy a packet captures
+*.log
+*.pcap
+*.pcapng
+# vyjimka: vstupni SPIT audio pro proxy.xml (necitlivy SIPp sample, nutny pro scenar)
+!sipp-scenarios/g711a.pcap
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+
+# SIPp klientsky klic (TLS)
+sipp-scenarios/*.key
+sipp-scenarios/*.crt
