@@ -28,6 +28,7 @@ RUN rm -f /etc/asterisk/pjsip.conf \
 
 COPY fail2ban/jail.local /etc/fail2ban/jail.d/asterisk.local
 COPY fail2ban/asterisk-invite-rate.conf /etc/fail2ban/filter.d/asterisk-invite-rate.conf
+COPY fail2ban/asterisk-unauth-invite.conf /etc/fail2ban/filter.d/asterisk-unauth-invite.conf
 
 RUN mkdir -p /var/log/asterisk && \
     touch /var/log/asterisk/security /var/log/asterisk/calls && \

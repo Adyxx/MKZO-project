@@ -89,8 +89,16 @@ docker exec attacker sipp \
 - Jail `asterisk` blokuje po 5 autentizačních chybách ze zdrojové IP během 10 minut na 10 minut.
 - Jail `asterisk-invite-rate` blokuje po 10 hovorech dosažených do dialplanu ze zdrojové IP
   během 10 sekund na 10 minut.
-- Opakovatelný syntetický test `tests/fail2ban-smoke.sh` ověřuje oba filtry a akce v kontejneru
-  bez síťového provozu. Běžný hovor také ověřil vznik značky `MKZO_CALL_START`.
+- Jail `asterisk-unauth-invite` počítá požadavky INVITE z PJSIP protokolového logu a blokuje
+  po 10 požadavcích ze zdrojové IP během 10 sekund na 10 minut. Protokolové logování je
+  standardně vypnuté; pro omezený test se dočasně zapíná pouze pro SIPp IP `172.28.0.20`,
+  protože může zachytit celé SIP zprávy včetně autentizačních údajů.
+- Opakovatelný syntetický test `tests/fail2ban-smoke.sh` ověřuje všechny tři filtry a akce
+  v kontejneru bez síťového provozu. Běžný hovor také ověřil vznik značky `MKZO_CALL_START`.
+- Omezený test Scénáře A poslal deset neautentizovaných INVITE požadavků z SIPp na lokální
+  extension 3999 přes TLS; SIPp obdržel deset odpovědí `401` a Fail2Ban automaticky zablokoval
+  zdroj `172.28.0.20`. Detektor rozlišuje metodu podle dvojice řádků PJSIP loggeru, nikoliv
+  podle obecné události `ChallengeSent`.
 - Lokální testovací extension 3999 automaticky odpovídá bez softphone. Deset omezených SIPp
   volání na tuto extension ověřilo automatický ban zdroje `172.28.0.20`.
 - Ověřen je také omezený SIPp test chybné autentizace REGISTER: pět pokusů s jedním pevným
@@ -105,13 +113,13 @@ docker exec attacker sipp \
   Fail2Ban následně zablokoval `172.28.0.20`; SIPp nedostal `200` odpovědi na BYE a jeho
   závěrečná statistika proto označila hovory jako neúspěšné. Nebyl změřen čas do banu ani
   CPU/RAM.
-- Neautentizované INVITE před vstupem do dialplanu zatím nemají samostatný rate-limit filtr.
 - Stávající `proxy.xml` je omezen na ověření jednoho autentizovaného hovoru (`-m 1`); tento
   běh neprokazuje rate-limit ban.
 - Omezený test REGISTER ověřil funkčnost auth jailu, nikoliv credential stuffing ani
   více účtů. Nebyl změřen čas do banu ani CPU/RAM.
-- Scénář A nejprve potřebuje spolehlivé logování událostí INVITE podle metody; samotný
-  `ChallengeSent` nerozliší INVITE od běžné autentizace REGISTER.
+- Protokolové logování pro scénář A je aktivní pouze během explicitního testu; při vypnutém
+  PJSIP loggeru jail nevidí neautentizované INVITE požadavky. Jde o omezený laboratorní test,
+  nikoliv trvale aktivní detekci ani produkční doporučení.
 - Zaznamenávat skutečné výsledky SIPp, log události, stav Fail2Ban a CPU/RAM z `docker stats`.
   Jednorázový odečet `docker stats` není průměr ani maximum; syntetický smoke test není
   výkonové měření.
