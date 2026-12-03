@@ -19,8 +19,10 @@ services:
     volumes:
       - ./asterisk-config/pjsip.conf:/etc/asterisk/pjsip.conf
       - ./asterisk-config/extensions.conf:/etc/asterisk/extensions.conf
+      - ./asterisk-config/logger.conf:/etc/asterisk/logger.conf:ro
       - ./asterisk-config/rtp.conf:/etc/asterisk/rtp.conf:ro
       - ./certs:/etc/asterisk/keys:ro
+      - asterisk-logs:/var/log/asterisk
     cap_add:
       - NET_ADMIN # fail2ban
 
@@ -37,3 +39,6 @@ services:
       - ./sipp-scenarios:/scenarios
     stdin_open: true
     tty: true
+
+volumes:
+  asterisk-logs:

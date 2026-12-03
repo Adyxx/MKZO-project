@@ -455,7 +455,90 @@ Stop the project services:
 docker compose down
 ```
 
-## 12. SIPp
+## 12. Fail2Ban: authentication and call-rate defenses
+
+The PBX container runs Fail2Ban alongside Asterisk. It has two jails:
+
+- The packaged Asterisk filter watches `/var/log/asterisk/security` for authentication
+  failures. Five failures from one source within ten minutes trigger a ten-minute ban.
+- The dialplan logs a marker for each authenticated call that reaches an internal extension.
+  The `asterisk-invite-rate` jail watches `/var/log/asterisk/calls`; ten call starts from one
+  source within ten seconds trigger a ten-minute ban.
+
+Both use an all-ports firewall rule inside the PBX container. The log files are stored in a
+named Docker volume so they survive container recreation. The INVITE jail counts calls that
+pass authentication and enter the dialplan; it does not detect unauthenticated INVITEs before
+they reach the dialplan. Container startup creates both log files inside the mounted volume
+before starting Fail2Ban, including when that volume already existed before the jail was added.
+
+The Docker Compose network gateway (`172.28.0.1`) is excluded from banning because the
+Windows softphones appear to Asterisk with that source address. This keeps local clients
+reachable but also means Fail2Ban cannot distinguish or ban individual Windows clients
+behind that gateway. Use a separate source on the lab network, such as the SIPp container,
+for controlled defense testing. Do not expose this lab PBX publicly.
+
+After adding or changing the Fail2Ban package or Dockerfile configuration, rebuild and
+recreate the PBX:
+
+```bash
+docker compose build asterisk
+docker compose up -d asterisk
+```
+
+Check that Fail2Ban is running and the Asterisk jail is loaded:
+
+```bash
+docker exec pbx fail2ban-client ping
+docker exec pbx fail2ban-client status asterisk
+docker exec pbx fail2ban-client status asterisk-invite-rate
+```
+
+Run the reproducible smoke test from the project root after building the PBX image:
+
+```bash
+sh tests/fail2ban-smoke.sh
+```
+
+The test injects synthetic log entries into a temporary container with networking disabled.
+It verifies both thresholds and ban actions without sending SIP traffic or touching the live
+PBX firewall.
+
+To verify that a real, ordinary call reaches the dialplan logger, register the softphones,
+place a call to an internal extension, then search for the marker:
+
+```bash
+docker exec pbx grep MKZO_CALL_START /var/log/asterisk/calls
+```
+
+The entry includes the source address and destination extension. Windows softphones appear
+as `172.28.0.1`, which is intentionally excluded from bans; one ordinary call verifies
+logging but does not trigger the rate-limit jail.
+
+To check the live firewall action without generating SIP traffic, temporarily ban and then
+unban a reserved documentation IP:
+
+```bash
+docker exec pbx fail2ban-client set asterisk-invite-rate banip 192.0.2.124
+docker exec pbx fail2ban-client status asterisk-invite-rate
+docker exec pbx fail2ban-client set asterisk-invite-rate unbanip 192.0.2.124
+```
+
+This manual ban verifies the live action only. For a real automatic ban, a test client must
+come from a non-exempt source address and generate matching log events; the Windows phones
+cannot demonstrate that because they share the excluded Docker gateway address.
+
+Inspect the logs when diagnosing authentication failures or call-rate detections:
+
+```bash
+docker exec pbx tail -n 50 /var/log/asterisk/security
+docker exec pbx tail -n 50 /var/log/asterisk/calls
+```
+
+The Docker gateway (`172.28.0.1`) remains excluded from bans because the Windows softphones
+appear to Asterisk with that source address. Use another lab source, such as the SIPp
+container, for controlled rate-limit testing.
+
+## 13. SIPp
 
 The project includes a SIPp Docker image built from SIPp 3.7.2 with SSL and PCAP support.
 
@@ -473,7 +556,7 @@ docker compose run --rm sipp \
 
 Replace the scenario name and target with the actual test scenario and destination.
 
-## 13. Security notes
+## 14. Security notes
 
 - The extension passwords are simple lab credentials.
 - Do not expose this PBX directly to the public internet.
@@ -482,7 +565,7 @@ Replace the scenario name and target with the actual test scenario and destinati
 - The current certificate is issued for `localhost`; using another hostname requires a certificate with the appropriate Subject Alternative Name.
 - The WSL IP and Docker network configuration are local-environment settings and may need adjustment on another machine.
 
-## 14. Current project status
+## 15. Current project status
 
 The following functionality has been verified in the current environment:
 
@@ -491,6 +574,8 @@ The following functionality has been verified in the current environment:
 - Extension 3000 registers over TLS.
 - Extension 3001 registers over TLS from PhonerLite using registrar `localhost:5061` and local port `5062`.
 - Both softphones can use TLS simultaneously when their local ports do not conflict.
+- Calls connect and audio works between extensions 3000 and 3001.
+- Fail2Ban monitors authentication failures and repeated authenticated call starts.
 
 Extension 3002 is configured but has not yet been included in the two-client call test.
 

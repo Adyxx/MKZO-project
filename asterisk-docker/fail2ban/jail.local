@@ -1,0 +1,23 @@
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 172.28.0.1
+banaction = iptables-allports
+backend = polling
+
+[sshd]
+enabled = false
+
+[asterisk]
+enabled = true
+filter = asterisk
+logpath = /var/log/asterisk/security
+maxretry = 5
+findtime = 10m
+bantime = 10m
+
+[asterisk-invite-rate]
+enabled = true
+filter = asterisk-invite-rate
+logpath = /var/log/asterisk/calls
+maxretry = 10
+findtime = 10s
+bantime = 10m
