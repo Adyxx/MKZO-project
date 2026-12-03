@@ -29,6 +29,8 @@ services:
   sipp:
     build: ./sipp-docker      # Dockerfile co zkompiluje SIPp s -DUSE_SSL=1 -DUSE_PCAP=1
     container_name: attacker
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep infinity"]
     networks:
       lab:
         ipv4_address: 172.28.0.20
@@ -37,8 +39,6 @@ services:
       - NET_ADMIN
     volumes:
       - ./sipp-scenarios:/scenarios
-    stdin_open: true
-    tty: true
 
 volumes:
   asterisk-logs:

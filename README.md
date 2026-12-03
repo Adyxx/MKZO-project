@@ -309,7 +309,9 @@ The `asterisk` service should show as running. To follow its logs while troubles
 docker compose logs -f asterisk
 ```
 
-The SIPp service is optional and is not needed for softphone registration. Starting only `asterisk` avoids confusion with the SIPp container, which may exit when it has no scenario to run.
+The SIPp service is optional and is not needed for softphone registration. When started, it
+stays idle at `172.28.0.20`; it sends SIP traffic only when you run a `sipp` command inside
+it with `docker exec`.
 
 The Asterisk service publishes:
 
@@ -527,11 +529,200 @@ This manual ban verifies the live action only. For a real automatic ban, a test 
 come from a non-exempt source address and generate matching log events; the Windows phones
 cannot demonstrate that because they share the excluded Docker gateway address.
 
+### Run a bounded authenticated-call test
+
+SIPp acts as a SIP client and authenticates its INVITE as account **3002**. SIP registration
+is a separate transaction; the SIPp client can authenticate an INVITE without first
+registering as a softphone. The normal call test below targets **3000**, which must be
+registered in MicroSIP and ready to answer.
+
+Start Asterisk, check the target registration, then start the fixed-IP SIPp service:
+
+```bash
+docker compose up -d asterisk
+docker exec pbx asterisk -rx 'pjsip show contacts'
+docker compose build sipp
+docker compose up -d --force-recreate sipp
+docker exec attacker sipp -v
+```
+
+The persistent SIPp service uses `172.28.0.20`; run the one-call scenario inside it:
+
+```bash
+docker exec attacker sipp \
+  -sf /scenarios/proxy.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3000 -au 3002 -ap 3002ab -m 1
+```
+
+If the SIPp client certificate has not been generated and copied into `sipp-scenarios/`,
+follow section 5.4 first. To test SIP over UDP instead, use port `5060` and omit `-t ln`
+and the TLS certificate arguments. Keep the target at the private lab address
+`172.28.0.10`; do not replace it with a school or public SIP server.
+
+While the call runs, answer it in MicroSIP. SIPp prints its final call counters when it exits.
+Then inspect the newest Asterisk call marker and Fail2Ban jail:
+
+```bash
+docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 10
+docker exec pbx fail2ban-client status asterisk-invite-rate
+```
+
+The marker should show `source=172.28.0.20` and `extension=3000`. One call should **not** ban
+the source: the call-rate jail threshold is ten markers in ten seconds.
+
+### Demonstrate an automatic call-rate ban
+
+To demonstrate the real jail without ringing either softphone, extension **3999** is a local
+test sink: it answers automatically, logs the same call marker, waits briefly, and hangs up.
+It is not a user account and is only for this private Docker lab. Reload the dialplan and
+confirm the test extension exists:
+
+```bash
+docker exec pbx asterisk -rx 'dialplan reload'
+docker exec pbx asterisk -rx 'dialplan show 3999@from-internal'
+```
+
+Run exactly ten authenticated calls at two call starts per second. The explicit `-m 10`
+caps the total and `-l 10` caps concurrent calls; all calls go to the local test sink:
+
+```bash
+docker exec attacker sipp \
+  -sf /scenarios/proxy.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3999 -au 3002 -ap 3002ab -r 2 -m 10 -l 10
+```
+
+When SIPp exits, check for new call markers and the automatically banned source:
+
+```bash
+docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 30
+docker exec pbx fail2ban-client status asterisk-invite-rate
+```
+
+The new markers should show `source=172.28.0.20` and `extension=3999`; the jail should list
+`172.28.0.20` as banned. `Total banned` is cumulative, so use **Banned IP list** to check
+whether the address is currently banned. After recording the result, remove the ban so SIPp
+can connect again:
+
+```bash
+docker exec pbx fail2ban-client set asterisk-invite-rate unbanip 172.28.0.20
+```
+
+This demonstrates the authenticated call-rate jail only. It is not the unauthenticated
+INVITE flood or REGISTER password-guessing scenario.
+
+#### Observed result
+
+In the recorded lab run, SIPp sent ten initial INVITEs, received ten `401` challenges, sent
+ten authenticated INVITEs, and received ten `200` responses. Asterisk logged the calls at
+extension 3999, and Fail2Ban listed `172.28.0.20` as currently banned after ten matching
+events.
+
+SIPp's final summary showed zero successful and ten failed calls because it received no
+`200` responses to the ten BYEs. The ban took effect during the run, so SIPp's final
+transaction/cleanup did not complete. This does **not** mean the INVITEs were rejected:
+the `200` responses and call-start markers show they had already reached the test sink.
+The run confirms the ban path works, but it does not measure call capacity or represent ten
+fully completed calls. No precise time-to-ban, CPU average, or memory peak was recorded.
+
+### Scenario C: bounded failed-REGISTER jail check
+
+The auth jail watches Asterisk security events and is configured to ban after five failures
+from one source in ten minutes. The included
+[`sipp-scenarios/register-auth-failure.xml`](./sipp-scenarios/register-auth-failure.xml)
+performs one REGISTER challenge and one failed authenticated REGISTER per SIPp iteration. For this check,
+run exactly five iterations with a single fixed dummy password; this is not credential
+stuffing and does not use a password list.
+
+Before testing, make sure `172.28.0.20` is not already banned in the `asterisk` jail:
+
+```bash
+docker exec pbx fail2ban-client status asterisk
+```
+
+If the address is listed as currently banned, clear that previous test ban:
+
+```bash
+docker exec pbx fail2ban-client set asterisk unbanip 172.28.0.20
+```
+
+Run the capped test against the private PBX address only:
+
+```bash
+docker exec attacker sipp \
+  -sf /scenarios/register-auth-failure.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3002 -au 3002 -ap this-is-not-the-password -r 1 -m 5 -l 1
+```
+
+Wait briefly for Fail2Ban to read the security log, then check the matching events and jail:
+
+```bash
+docker exec pbx grep -E 'SecurityEvent="(InvalidPassword|ChallengeResponseFailed)"' \
+  /var/log/asterisk/security | grep -F '172.28.0.20'
+docker exec pbx fail2ban-client status asterisk
+```
+
+The expected result is five failed-authentication events and `172.28.0.20` in the jail's
+**Banned IP list**. Afterwards, unban the SIPp address:
+
+```bash
+docker exec pbx fail2ban-client set asterisk unbanip 172.28.0.20
+```
+
+This tests only the existing auth jail with a fixed, invalid test secret. It does not test a
+password list, multiple accounts, or credential stuffing. Do not use the real account
+password as the invalid value.
+
+#### Observed result
+
+The bounded lab run completed five iterations. Each sent an unauthenticated REGISTER, received
+the initial `401`, sent one authenticated REGISTER with the fixed invalid value, and received
+a second `401`. Asterisk logged five `ChallengeResponseFailed` events from `172.28.0.20`;
+Fail2Ban reached five failures and listed that address as banned. The temporary ban was then
+removed.
+
+SIPp's `Successful call: 5` means all five scenario iterations received their expected SIP
+responses; it does **not** mean any registration succeeded. This verifies the actual
+Asterisk-security-log-to-Fail2Ban path for invalid credentials. No exact time-to-ban or
+resource measurements were recorded. SIPp also printed an epoll cleanup warning despite
+completing the exchanges with zero TLS errors; investigate it separately if it starts
+affecting the test results.
+
+### Collecting raw measurements
+
+There is no benchmark dataset yet. Keep observations from each run in project notes or a
+spreadsheet; do not treat the synthetic smoke-test output as performance data. For each run,
+record:
+
+| Measurement | How to obtain it |
+|---|---|
+| Scenario and protection state | Name the test and whether the relevant Fail2Ban jail was enabled. |
+| Configured rate and attempt limit | Record the SIPp options used. For the bounded example above, the limit is one call. |
+| Attempted and successful calls | Record SIPp's final counters; for a successful call, verify it rang/connected at the registered target. |
+| Source and call events | Check `MKZO_CALL_START` in `/var/log/asterisk/calls`; note the test source address and event count. |
+| Ban result and delay | Check the jail status. If it bans, record elapsed seconds from the first event until that source appears in the banned-IP list. |
+| CPU and memory | Observe `docker stats pbx` during the run. This is a live sample; a single sample is not an average or a measured peak. |
+
+Keep the raw observations together with the exact command and configuration. The one-call
+scenario is below the call-rate threshold, so it cannot demonstrate an automatic ban. The
+ten-call test sink above can verify that the real SIP log-to-Fail2Ban path bans the SIPp
+source; it is still a small functional test, not a performance benchmark. The smoke test
+checks matching and ban action using synthetic log lines in a network-isolated container.
+
+Scenario A (unauthenticated INVITE flood) still has no dedicated detector or measured test.
+The current call jail only matches authenticated calls that reach the dialplan. A future
+scenario A defense needs a reliable source of method-specific INVITE events first:
+`ChallengeSent` alone is not enough because it can also be generated by REGISTER
+authentication. The bounded scenario C check above verifies one invalid credential against
+one account; it is not a multi-account credential-stuffing benchmark.
+
 Inspect the logs when diagnosing authentication failures or call-rate detections:
 
 ```bash
 docker exec pbx tail -n 50 /var/log/asterisk/security
-docker exec pbx tail -n 50 /var/log/asterisk/calls
+docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 50
 ```
 
 The Docker gateway (`172.28.0.1`) remains excluded from bans because the Windows softphones
@@ -542,19 +733,9 @@ container, for controlled rate-limit testing.
 
 The project includes a SIPp Docker image built from SIPp 3.7.2 with SSL and PCAP support.
 
-The SIPp service is optional. It is not required for normal PBX operation.
-
-The Compose service starts SIPp without a scenario or arguments, so it may exit immediately when started without additional parameters. Run it with an actual scenario when one is available.
-
-Example command structure:
-
-```bash
-docker compose run --rm sipp \
-  -sf /scenarios/YOUR_SCENARIO.xml \
-  YOUR_SIP_TARGET
-```
-
-Replace the scenario name and target with the actual test scenario and destination.
+The SIPp image is optional and is not required for normal PBX operation. Build it with
+`docker compose build sipp`; use the bounded authenticated-call command in section 12 to run
+the included `proxy.xml` scenario.
 
 ## 14. Security notes
 
