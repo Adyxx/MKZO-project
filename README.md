@@ -11,10 +11,10 @@ The current tested setup has:
 | Extension | Transport | SIP port | Password |
 |---|---|---:|---|
 | 3000 | TLS | 5061 | `3000ab` |
-| 3001 | UDP | 5060 | `3001ab` |
+| 3001 | TLS | 5061 | `3001ab` |
 | 3002 | TLS | 5061 | `3002ab` |
 
-Extensions 3000 and 3001 have successfully registered and completed calls in both directions, with audio working both ways.
+Extensions 3000 and 3001 register using TLS-to-TLS: each softphone connects to the Asterisk TLS listener on TCP port 5061. UDP on port 5060 remains available for transport comparisons and other lab tests; it is not used by the two softphone accounts below.
 
 Extension 3002 is configured but has not been registered in the current test.
 
@@ -67,7 +67,10 @@ Check Docker availability:
 ```bash
 docker --version
 docker compose version
+docker info
 ```
+
+`docker info` should show server information. If it reports that it cannot connect to the Docker daemon, start Docker Desktop (and enable its WSL integration if using WSL2), or start the Docker Engine on Linux, before continuing.
 
 Check OpenSSL:
 
@@ -279,31 +282,34 @@ Do this for endpoints 3000, 3001, and 3002.
 
 The WSL IP can change after restarting WSL, so check it again if audio stops working.
 
-## 7. Build and start Asterisk
+## 7. Build and start the PBX
 
-Build the Asterisk image:
+Start Docker Desktop / Docker Engine first and wait until it is running. From the project root, build the Asterisk image:
 
 ```bash
 docker compose build asterisk
 ```
 
-Start the PBX:
+Start the PBX container:
 
 ```bash
 docker compose up -d asterisk
 ```
 
-Check container status:
+Check that the PBX is running:
 
 ```bash
 docker compose ps
+docker compose logs --tail=50 asterisk
 ```
 
-View Asterisk logs:
+The `asterisk` service should show as running. To follow its logs while troubleshooting:
 
 ```bash
 docker compose logs -f asterisk
 ```
+
+The SIPp service is optional and is not needed for softphone registration. Starting only `asterisk` avoids confusion with the SIPp container, which may exit when it has no scenario to run.
 
 The Asterisk service publishes:
 
@@ -313,9 +319,9 @@ The Asterisk service publishes:
 | 5061 | TCP | SIP over TLS |
 | 10000–10100 | UDP | RTP audio |
 
-## 8. Configure the softphones
+## 8. Configure both softphones for TLS
 
-The current working configuration uses two Windows softphones.
+Both softphones connect to Asterisk over TLS on TCP port `5061`. The PhonerLite **local port** is its own listening port, not the Asterisk server port; use a different local port from MicroSIP (for example, `5062`) to avoid a local port conflict.
 
 ### MicroSIP — extension 3000
 
@@ -325,10 +331,10 @@ Configure the account with:
 |---|---|
 | SIP server / domain | `localhost` |
 | Username | `3000` |
-| Login / authentication ID | `3000` |
+| User / authentication ID | `3000` |
 | Password | `3000ab` |
-| Transport | TLS |
-| SIP port | `5061` |
+| Transport protocol | TLS |
+| Server port | `5061` |
 
 ### PhonerLite — extension 3001
 
@@ -336,17 +342,19 @@ Configure the account with:
 
 | Setting | Value |
 |---|---|
-| SIP server / registrar | `localhost` |
+| Proxy / registrar | `localhost:5061` |
 | Domain / realm | `localhost` |
 | Username | `3001` |
 | Authentication name | `3001` |
 | Password | `3001ab` |
-| Transport | UDP |
-| SIP port | `5060` |
+| Local port | `5062` |
+| Preferred connection type | TLS |
 
-The exact names of these settings may differ between softphone versions.
+In PhonerLite's certificate settings, enable checking the remote server certificate and loading Windows CA certificates. Import this project's `ca.crt` into the Windows **Trusted Root Certification Authorities** store as described in section 5.3. A client certificate is not needed for this SIP username/password setup.
 
-The tested configuration is intentionally mixed: MicroSIP uses TLS, while PhonerLite uses UDP.
+The exact setting names may differ between softphone versions. Keep the registrar hostname as `localhost`: it must match the name on the Asterisk server certificate. The local port and registrar port are different settings.
+
+This setup is TLS-to-TLS at the SIP transport level: the clients use TLS to connect to Asterisk's TLS listener. SIP authentication still uses each account's username and password. RTP media is separate and is not encrypted by SIP TLS.
 
 ## 9. Verify SIP registration
 
@@ -374,10 +382,10 @@ Show registered contacts:
 pjsip show contacts
 ```
 
-The expected result for the current two-client test is two contacts:
+The expected result for the two TLS softphones is two contacts:
 
 - Extension 3000 with `transport=TLS` in its contact URI.
-- Extension 3001 without a TLS transport parameter, consistent with UDP.
+- Extension 3001 with `transport=TLS` in its contact URI.
 
 `NonQual` is not necessarily an error. It means the contact is not being actively qualified with SIP OPTIONS.
 
@@ -481,9 +489,8 @@ The following functionality has been verified in the current environment:
 - Asterisk 22.12.0 builds and runs in Docker.
 - UDP and TLS SIP transports are available.
 - Extension 3000 registers over TLS.
-- Extension 3001 registers over UDP.
-- Calls work in both directions between 3000 and 3001.
-- Audio works in both directions.
+- Extension 3001 registers over TLS from PhonerLite using registrar `localhost:5061` and local port `5062`.
+- Both softphones can use TLS simultaneously when their local ports do not conflict.
 
 Extension 3002 is configured but has not yet been included in the two-client call test.
 
