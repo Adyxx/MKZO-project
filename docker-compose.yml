@@ -19,14 +19,18 @@ services:
     volumes:
       - ./asterisk-config/pjsip.conf:/etc/asterisk/pjsip.conf
       - ./asterisk-config/extensions.conf:/etc/asterisk/extensions.conf
+      - ./asterisk-config/logger.conf:/etc/asterisk/logger.conf:ro
       - ./asterisk-config/rtp.conf:/etc/asterisk/rtp.conf:ro
       - ./certs:/etc/asterisk/keys:ro
+      - asterisk-logs:/var/log/asterisk
     cap_add:
       - NET_ADMIN # fail2ban
 
   sipp:
     build: ./sipp-docker      # Dockerfile co zkompiluje SIPp s -DUSE_SSL=1 -DUSE_PCAP=1
     container_name: attacker
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep infinity"]
     networks:
       lab:
         ipv4_address: 172.28.0.20
@@ -35,5 +39,6 @@ services:
       - NET_ADMIN
     volumes:
       - ./sipp-scenarios:/scenarios
-    stdin_open: true
-    tty: true
+
+volumes:
+  asterisk-logs:
