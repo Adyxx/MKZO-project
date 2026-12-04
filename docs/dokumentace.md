@@ -2,13 +2,6 @@
 
 > Pracovní kostra dokumentace podle zadání (body a–e). Vyplněné části odpovídají tomu,
 > co je k dnešnímu dni hotové; `TODO:` značí, co ještě chybí.
-
-## a) Title
-
-**Advanced configuration of the SIPp generator from the security point of view**
-
-Autoři: *(doplnit)* — rozdělení práce viz [Plan-projektu].
-
 ---
 
 ## b) Popis tématu
@@ -131,26 +124,103 @@ docker exec attacker sipp \
 ### TLS before / after (Wireshark, capture na `br-<id>`)
 
 **UDP (5060) — before:**
-- INVITE: `Authorization` hlavička čitelná (`username=3002`, realm, nonce, digest)
-- SDP čitelné (IP, port, `PCMA/8000`)
-- RTP přehratelné (*Telephony → RTP → Play*)
-- *Screenshot: `screenshots/spit-udp-sip.png`, `screenshots/spit-udp-rtp.png`*
-- *Capture: `captures/spit-udp.pcapng`*
+- INVITE: `Authorization` hlavička čitelná v plaintextu (`username="3002"`, `realm="asterisk"`,
+  `nonce`, `cnonce`, digest response, `algorithm=MD5`)
+- RTP přehratelné/čitelné — payload type `ITU-T G.711 PCMA (8)`, surová data vidět přímo
+  v protokolovém stromu
+
+![UDP: čitelná Authorization hlavička](screenshots/spit-udp-sip.png)
+
+![UDP: čitelné RTP (G.711 PCMA, nešifrováno)](screenshots/spit-udp-rtp.png)
+
+*Capture: `captures/spit-udp.pcapng`*
 
 **TLS (5061) — after:**
-- **Handshake čitelný** (plaintext): TLS verze, cipher suite, serverový cert `CN=localhost` / issuer `MKZO Local CA`
-- **Application Data šifrovaná** (SIP nečitelné — žádné credentials/SDP)
-- *Telephony → VoIP Calls* prázdné
+- **Handshake čitelný** (plaintext) — `Server Hello`: **TLS 1.2** (`0x0303`), cipher suite
+  **`TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`** (`0xc030`)
+- **Certificate** handshake message: server cert vydaný lokální CA, `issuer: CN=MKZO Local CA`
+- Po handshake: **Application Data šifrovaná** (SIP nečitelné — žádné credentials/SDP přímo
+  v paketu, na rozdíl od UDP běhu výše)
 - Nuance: **RTP médium zůstává plaintext** i přes TLS (`-t ln` šifruje jen signalizaci)
   → motivace pro **SRTP**
-- *Screenshot: `screenshots/spit-tls-handshake.png`, `screenshots/spit-tls-appdata.png`*
-- *Capture: `captures/spit-tls.pcapng`*
-- *TODO: doplnit konkrétní TLS verzi + cipher suite ze Server Hello.*
+
+![TLS: čitelný Server Hello (verze, cipher suite)](screenshots/spit-tls-handshake1.png)
+
+![TLS: čitelný Certificate (issuer MKZO Local CA)](screenshots/spit-tls-handshake2.png)
+
+*Capture: `captures/spit-tls.pcapng`*
+
+*TODO: screenshot šifrovaných Application Data paketů (ukázat, že na rozdíl od předchozích
+dvou obrázků zde Wireshark nerozbalí žádný SIP strom, jen `Transport Layer Security →
+Encrypted Application Data`). Postup bez GUI automatizace:*
+1. *`docker cp` nebo zkopíruj `docs/captures/spit-tls.pcapng` někam, kam máš čtecí přístup.*
+2. *Otevři ho ve Wiresharku a do filtru napiš `tls.record.content_type == 23` (Application
+   Data) — Enter.*
+3. *Klikni na první vyfiltrovaný paket, rozbal `Transport Layer Security` ve stromu dole
+   (šipka vlevo), žádné SIP hlavičky by neměly jít rozbalit.*
+4. *Screenshot okna (např. `Spectacle` → "Snímek okna" / `PrtScn`), ulož jako
+   `docs/screenshots/spit-tls-appdata.png`.*
 
 ### Efektivita Fail2Ban
 
-*TODO: doplnit skutečně naměřená data až po definici a provedení testů. Dosavadní smoke test
-ověřuje pouze regex, práh a firewallovou akci se syntetickými logy; nejde o výkonové výsledky.*
+Naměřeno pomocí `tests/rate-ladder.sh` (scénáře A, B) a `tests/credential-stuffing.sh`
+(scénář C), vždy jako pár běhů `DEFENSE=on` / `DEFENSE=off` nad stejným útokem. Všechny
+běhy přes TLS (5061), lokálně, bez přístupu k Internetu. Surová data:
+`tests/results/rate-ladder-a-*.csv`, `tests/results/rate-ladder-b-*.csv`,
+`tests/results/credential-stuffing-*.csv`.
+
+**Scénář A — neautentizovaný INVITE flood** (`invite-unauth-probe.xml`, jail
+`asterisk-unauth-invite`, práh 10 požadavků / 10 s → ban 10 min):
+
+| Rate (c/s) | Úspěšné (s obranou) | Úspěšné (bez obrany) | Čas do ukončení s obranou |
+|---|---|---|---|
+| 1  | 10 | 12 (100 %) | 12 s |
+| 3  | 9  | 35 (97 %)  | 7 s  |
+| 5  | 11 | 60 (100 %) | 6 s  |
+| 10 | 5  | 51 (43 %)  | 6 s  |
+| 20 | 1  | 59 (25 %)  | 4 s  |
+
+S aktivním Fail2Ban se počet úspěšných požadavků drží kolem prahu jailu (~10) bez ohledu
+na útočný rate — rostoucí rate nezvýší počet průchozích požadavků, jen zkrátí čas do
+zablokování (12 s → 4 s). Bez obrany klesá úspěšnost u vysokých rate i bez Fail2Ban:
+to je výkonový strop útočícího SIPp procesu (nové TLS spojení na každý hovor), ne
+vlastnost PBX — viz omezení níže.
+
+**Scénář B — autentizovaný call-rate (SPIT)** (`proxy-rate-probe.xml`, jail
+`asterisk-invite-rate`, práh 10 hovorů / 10 s → ban 10 min):
+
+| Rate (c/s) | Úspěšné (s obranou) | Úspěšné (bez obrany) |
+|---|---|---|
+| 1  | 10 (83 %) | 12 (100 %) |
+| 3  | 5 (14 %)  | 36 (100 %) |
+| 5  | 0 (0 %)   | 58 (97 %)  |
+| 10 | 0 (0 %)   | 25 (21 %)  |
+| 20 | 0 (0 %)   | 1 (0.4 %)  |
+
+Při rate 5 c/s a výše s aktivním Fail2Ban neprojde prakticky žádný hovor, zatímco bez
+obrany projde (97 %) — jasný efekt obrany v pásmu, kde ještě není útočník sám o sobě
+limitován. Nad ~10 c/s klesá i baseline (bez obrany), protože plný autentizovaný
+hovor (INVITE/401/INVITE/200/ACK/BYE + SDP) je na vygenerování násobně dražší než
+holý INVITE ze scénáře A.
+
+**Scénář C — credential stuffing na REGISTER** (`register-auth-failure.xml`, jail
+`asterisk`, práh 5 chyb / 10 min → ban 10 min), 21 pokusů (3 účty × 7 hesel):
+
+| | Úspěšně doručeno (401) | Zablokováno |
+|---|---|---|
+| S obranou  | 5 / 21 (24 %)  | 16 / 21 |
+| Bez obrany | 21 / 21 (100 %) | 0 / 21 |
+
+Ban nastal přesně po 5. pokusu, jak odpovídá `maxretry=5` jailu `asterisk`.
+
+**Omezení měření:**
+- `docker stats` byl u scénářů A/B odečten jednorázově po každém kroku (ne průměr/špička
+  za běh) — CPU PBX zůstal ve všech krocích nízký (≤5 %), paměť stabilní (~100–140 MiB);
+  neukazuje to zátěž útočícího SIPp procesu ani okamžik těsně před banem.
+- Vysoké rate u scénářů A/B (10–20 c/s) narážejí i bez obrany na výkonový strop
+  útočícího SIPp kontejneru (nové TLS spojení/autentizovaný hovor na každý pokus), ne na
+  kapacitu PBX — baseline proto u těchto rate neukazuje čistě 100 % a číslo samo o sobě
+  nelze interpretovat jako "to je maximum, které PBX zvládne".
 
 ---
 
@@ -161,4 +231,4 @@ ověřuje pouze regex, práh a firewallovou akci se syntetickými logy; nejde o 
 - RFC 3711 — SRTP (Secure RTP)
 - Asterisk PJSIP / TLS dokumentace
 - fail2ban dokumentace
-- Přednáška 9 — SPIT/TDoS *(doplnit odkaz/číslo)*
+- Přednáška 9 — SPIT/TDoS

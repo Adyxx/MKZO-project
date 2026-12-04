@@ -1,0 +1,6 @@
+rate;total_calls;successful_calls;failed_calls;success_rate_pct;elapsed_s;pbx_cpu_pct;pbx_mem_usage
+1;0;0;0;NA;3;1.14%;131.9MiB / 15.41GiB
+3;0;0;0;NA;1;1.08%;132MiB / 15.41GiB
+5;0;0;0;NA;2;1.21%;131.7MiB / 15.41GiB
+10;0;0;0;NA;1;1.08%;132.1MiB / 15.41GiB
+20;0;0;0;NA;2;0.99%;131.7MiB / 15.41GiB

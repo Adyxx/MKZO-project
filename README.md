@@ -771,6 +771,40 @@ The Docker gateway (`172.28.0.1`) remains excluded from bans because the Windows
 appear to Asterisk with that source address. Use another lab source, such as the SIPp
 container, for controlled rate-limit testing.
 
+### Measured before/after Fail2Ban comparison (rate ladder + credential stuffing)
+
+The single-shot checks above only verify that each jail fires. For actual measured data
+(success/failure counts per attack rate, with vs. without Fail2Ban, for the project's
+"d) Výsledky" section), use these instead:
+
+```bash
+# Scenario A (unauthenticated INVITE flood) and B (authenticated call-rate / SPIT),
+# across a rate ladder (calls/second). DEFENSE=on leaves Fail2Ban running; DEFENSE=off
+# stops it first for a baseline, then restarts it afterward.
+RATES="1 3 5 10 20" DEFENSE=on  sh tests/rate-ladder.sh a
+RATES="1 3 5 10 20" DEFENSE=off sh tests/rate-ladder.sh a
+RATES="1 3 5 10 20" DEFENSE=on  sh tests/rate-ladder.sh b
+RATES="1 3 5 10 20" DEFENSE=off sh tests/rate-ladder.sh b
+
+# Scenario C (REGISTER credential stuffing), one SIPp run per account;password
+# row in sipp-scenarios/credentials.csv (SIPp's -au/-ap are fixed per process).
+DEFENSE=on  sh tests/credential-stuffing.sh
+DEFENSE=off sh tests/credential-stuffing.sh
+```
+
+Both scripts write a timestamped CSV to `tests/results/` (rate/attempt, outcome,
+timing, and for the rate ladder a single post-step `docker stats` sample of the `pbx`
+container). Results for scenario A/B are read back from SIPp's own `-trace_stat`
+counters, not inferred from its exit code. See `docs/dokumentace.md` section "d)
+Výsledky → Efektivita Fail2Ban" for the latest measured tables and their caveats
+(the attacker-side SIPp process itself becomes the bottleneck at the highest rates,
+independent of Fail2Ban - see that section before reading the raw numbers).
+
+Since the ban action (`iptables-allports`) blocks all traffic from the attacker IP
+regardless of which jail issued it, both scripts clear bans across all three jails,
+not just the one under test, to avoid a leftover ban from one scenario silently
+blocking the next.
+
 ## 13. SIPp
 
 The project includes a SIPp Docker image built from SIPp 3.7.2 with SSL and PCAP support.
