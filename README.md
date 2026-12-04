@@ -519,7 +519,7 @@ To verify that a real, ordinary call reaches the dialplan logger, register the s
 place a call to an internal extension, then search for the marker:
 
 ```bash
-docker exec pbx grep MKZO_CALL_START /var/log/asterisk/calls
+docker exec pbx grep -a MKZO_CALL_START /var/log/asterisk/calls
 ```
 
 The entry includes the source address and destination extension. Windows softphones appear
@@ -563,6 +563,69 @@ This manual ban verifies the live action only. For a real automatic ban, a test 
 come from a non-exempt source address and generate matching log events; the Windows phones
 cannot demonstrate that because they share the excluded Docker gateway address.
 
+### Scenario A: bounded unauthenticated INVITE test
+
+The `asterisk-unauth-invite` jail uses the PJSIP protocol logger because the normal
+`ChallengeSent` security event does not distinguish INVITE from REGISTER. The filter requires
+both the logger's received-request line (with source address) and the following SIP request
+line beginning with `INVITE`. It therefore does not count REGISTER, ACK, or responses.
+
+Complete the [shared setup](#shared-setup-for-the-live-abc-tests) first. Check that
+`172.28.0.20` is not currently banned in `asterisk-unauth-invite`; if it is, clear the ban
+before the test:
+
+```bash
+docker exec pbx fail2ban-client set asterisk-unauth-invite unbanip 172.28.0.20
+```
+
+PJSIP protocol logging is disabled by default. The following steps enable it
+only for SIPp's fixed lab address, send exactly ten unauthenticated INVITEs to the local test
+sink, then disable it. Run no authenticated SIP tests during this interval because protocol
+traces can include authentication headers.
+
+1. Enable the logger only for the test client:
+
+```bash
+docker exec pbx asterisk -rx 'pjsip set logger host 172.28.0.20'
+```
+
+2. Send ten capped requests over TLS to `172.28.0.10`:
+
+```bash
+docker exec attacker sipp \
+  -sf /scenarios/invite-unauth-probe.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -r 2 -m 10 -l 10
+```
+
+3. Immediately turn protocol logging off, even if SIPp reports an error:
+
+```bash
+docker exec pbx asterisk -rx 'pjsip set logger off'
+```
+
+The SIPp scenario targets `3999`, sends no Authorization header, and expects the normal
+`401` challenge. The attempt cap is ten and the rate is two per second; all traffic is from
+the local SIPp container (`172.28.0.20`) to the private PBX (`172.28.0.10`).
+
+4. Check the source/method log entries and jail status:
+
+```bash
+docker exec pbx grep -aF 'Received SIP request' /var/log/asterisk/calls | tail -n 20
+docker exec pbx fail2ban-client status asterisk-unauth-invite
+```
+
+The jail should list `172.28.0.20` as banned after ten matching INVITEs. Remove the temporary
+ban after recording the result:
+
+```bash
+docker exec pbx fail2ban-client set asterisk-unauth-invite unbanip 172.28.0.20
+```
+
+This is a bounded functional demonstration, not an open-ended flood or a performance
+benchmark. PJSIP protocol logging must remain off outside this test; consequently this jail
+does not observe unauthenticated INVITEs while the logger is off.
+
 ### Scenario B: bounded authenticated SPIT and call-rate test
 
 This scenario represents authenticated SPIT: SIPp authenticates its INVITE as account **3002**
@@ -594,7 +657,7 @@ arguments.
 3. Check that the call reached the dialplan and did not trigger a ban:
 
 ```bash
-docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 10
+docker exec pbx grep -aF 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 10
 docker exec pbx fail2ban-client status asterisk-invite-rate
 ```
 
@@ -616,35 +679,36 @@ docker exec pbx asterisk -rx 'dialplan reload'
 docker exec pbx asterisk -rx 'dialplan show 3999@from-internal'
 ```
 
-5. Run exactly ten authenticated calls at two call starts per second. The explicit `-m 10`
-   caps the total and `-l 10` caps concurrent calls; all calls stay inside the lab:
+5. To measure call-rate enforcement at two calls per second, use the short rate-probe scenario.
+   It authenticates, completes the INVITE/ACK exchange, and sends BYE without the audio
+   playback delay in `proxy.xml`. `-m 10` caps the attempts and `-l 10` caps concurrency:
 
 ```bash
 docker exec attacker sipp \
-  -sf /scenarios/proxy.xml 172.28.0.10:5061 -t ln \
+  -sf /scenarios/proxy-rate-probe.xml 172.28.0.10:5061 -t ln \
   -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
   -s 3999 -au 3002 -ap 3002ab -r 2 -m 10 -l 10
 ```
 
-6. Check call markers and jail status:
+6. Check the SIPp successful/failed call counters, call markers, and jail status:
 
 ```bash
-docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 30
+docker exec pbx grep -aF 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 30
 docker exec pbx fail2ban-client status asterisk-invite-rate
 ```
 
-The new markers should show `source=172.28.0.20` and `extension=3999`; the jail should list
+The markers should show `source=172.28.0.20` and `extension=3999`; the jail should list
 `172.28.0.20` as banned. `Total banned` is cumulative, so use **Banned IP list** to check
-whether the address is currently banned. After recording the result, remove the ban so SIPp
-can connect again:
+whether the address is currently banned. Calls that reach the test sink can receive `200` for
+INVITE before the ban; inspect SIPp's final counters to distinguish accepted INVITEs from
+completed calls. After recording the result, remove the ban so SIPp can connect again:
 
 ```bash
 docker exec pbx fail2ban-client set asterisk-invite-rate unbanip 172.28.0.20
 ```
 
-The one-call test demonstrates authenticated SPIT call setup/audio; the ten-call test
-demonstrates the authenticated call-rate jail. Neither is Scenario A's unauthenticated
-INVITE test or Scenario C's failed-REGISTER test.
+The one-call `proxy.xml` test demonstrates authenticated SPIT call setup/audio; the short
+`proxy-rate-probe.xml` test exercises the authenticated call-rate jail.
 
 ### Scenario C: bounded failed-REGISTER jail test
 
@@ -696,74 +760,11 @@ docker exec pbx fail2ban-client set asterisk unbanip 172.28.0.20
 This verifies the auth-jail path only. It does not test a password list, multiple accounts, or
 credential stuffing. Do not use a real account password as the invalid value.
 
-### Scenario A: bounded unauthenticated INVITE test
-
-The `asterisk-unauth-invite` jail uses the PJSIP protocol logger because the normal
-`ChallengeSent` security event does not distinguish INVITE from REGISTER. The filter requires
-both the logger's received-request line (with source address) and the following SIP request
-line beginning with `INVITE`. It therefore does not count REGISTER, ACK, or responses.
-
-Complete the [shared setup](#shared-setup-for-the-live-abc-tests) first. Check that
-`172.28.0.20` is not currently banned in `asterisk-unauth-invite`; if it is, clear the ban
-before the test:
-
-```bash
-docker exec pbx fail2ban-client set asterisk-unauth-invite unbanip 172.28.0.20
-```
-
-PJSIP protocol logging is disabled by default. The following steps enable it
-only for SIPp's fixed lab address, send exactly ten unauthenticated INVITEs to the local test
-sink, then disable it. Run no authenticated SIP tests during this interval because protocol
-traces can include authentication headers.
-
-1. Enable the logger only for the test client:
-
-```bash
-docker exec pbx asterisk -rx 'pjsip set logger host 172.28.0.20'
-```
-
-2. Send ten capped requests over TLS to `172.28.0.10`:
-
-```bash
-docker exec attacker sipp \
-  -sf /scenarios/invite-unauth-probe.xml 172.28.0.10:5061 -t ln \
-  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
-  -r 2 -m 10 -l 10
-```
-
-3. Immediately turn protocol logging off, even if SIPp reports an error:
-
-```bash
-docker exec pbx asterisk -rx 'pjsip set logger off'
-```
-
-The SIPp scenario targets `3999`, sends no Authorization header, and expects the normal
-`401` challenge. The attempt cap is ten and the rate is two per second; all traffic is from
-the local SIPp container (`172.28.0.20`) to the private PBX (`172.28.0.10`).
-
-4. Check the source/method log entries and jail status:
-
-```bash
-docker exec pbx grep -F 'Received SIP request' /var/log/asterisk/calls | tail -n 20
-docker exec pbx fail2ban-client status asterisk-unauth-invite
-```
-
-The jail should list `172.28.0.20` as banned after ten matching INVITEs. Remove the temporary
-ban after recording the result:
-
-```bash
-docker exec pbx fail2ban-client set asterisk-unauth-invite unbanip 172.28.0.20
-```
-
-This is a bounded functional demonstration, not an open-ended flood or a performance
-benchmark. PJSIP protocol logging must remain off outside this test; consequently this jail
-does not observe unauthenticated INVITEs while the logger is off.
-
 Inspect the logs when diagnosing authentication failures or call-rate detections:
 
 ```bash
 docker exec pbx tail -n 50 /var/log/asterisk/security
-docker exec pbx grep -F 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 50
+docker exec pbx grep -aF 'MKZO_CALL_START' /var/log/asterisk/calls | tail -n 50
 ```
 
 The Docker gateway (`172.28.0.1`) remains excluded from bans because the Windows softphones
