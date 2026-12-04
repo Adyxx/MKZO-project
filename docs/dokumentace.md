@@ -117,6 +117,73 @@ docker exec attacker sipp \
   Jednorázový odečet `docker stats` není průměr ani maximum; syntetický smoke test není
   výkonové měření.
 
+### Bonus: Caller ID spoofing a fuzzing
+
+*Doplňkové testy nad rámec fázovaného plánu (ne vlastní „Fáze" výše) — levné, vysoká
+návaznost na zadání (vishing/SPIT a odolnost proti poškozeným zprávám).*
+
+**Caller ID spoofing / vishing probe**
+
+- Scénář `sipp-scenarios/callerid-spoof.xml`, odvozený z `proxy.xml` (stejný autentizovaný
+  INVITE flow, útočník autentizovaný jako 3002) — mění se jen identity hlavičky:
+  - `From` display name `"Banka"` (uživatelská část URI zůstává `3002`, protože ji Asterisk
+    používá k namapování na endpoint/autentizaci — v configu není `identify` sekce podle IP).
+  - `P-Asserted-Identity: "Banka - oddeleni bezpecnosti" <sip:0800123456@...>` — samostatná
+    hlavička s plně vymyšleným číslem.
+- Mechanické ověření (`pjsip set logger on` + grep logu, bez nutnosti softphonu) potvrdilo, že
+  Asterisk přijme podvržený `From` display name beze změny a **přepošle ho dál** v odchozím
+  INVITE registrovanému softphonu oběti.
+- `P-Asserted-Identity` naopak **k oběti nedojde** — v odchozím INVITE hlavička chybí. Důvod:
+  `trust_id_inbound` není pro endpoint 3002 v `pjsip.conf` nastaveno (výchozí `no`), takže
+  Asterisk identitu z tohoto endpointu nepovažuje za důvěryhodnou a nešíří ji dál. To rozlišuje
+  dvě věci, které laicky splývají pod „caller ID": zobrazované jméno volajícího (From display
+  name) jde v této konfiguraci podvrhnout bez omezení; silnější mechanismus identity
+  (P-Asserted-Identity, RFC 3325) je ve výchozím stavu Asterisku chráněný per-endpoint
+  nastavením důvěry.
+- Hovor při testu skutečně zazvonil na reálně registrovaném softphonu oběti (účet 3000,
+  `172.28.0.1:37161`) — `180 Ringing` zachyceno v logu i ve výstupu SIPp.
+
+Screenshot MicroSIP (`docs/screenshots/callerid-spoof.png`) potvrzuje spoof i na úrovni UI
+klienta — v historii hovorů je příchozí (zrušený) hovor veden jako **„Banka" / 3002**, přesně
+podvržené jméno, nikoli žádné honest označení útočníka.
+
+Spuštění (vyžaduje běžící, registrovaný softphone na účtu 3000):
+```
+docker exec attacker sipp \
+  -sf /scenarios/callerid-spoof.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3000 -au 3002 -ap 3002ab -m 1 -trace_err
+```
+
+**Fuzzing: poškozené SIP zprávy**
+
+Tři scénáře s úmyslně poškozenými hlavičkami/tělem:
+- `fuzz-missing-callid.xml` — REGISTER bez hlavičky `Call-ID` (RFC 3261 §8.1.1.4 ji vyžaduje
+  povinně).
+- `fuzz-long-header.xml` — REGISTER s hlavičkou `User-Agent` dlouhou 6000 znaků, přes TLS/TCP
+  (bez UDP fragmentace, která by test znehodnotila).
+- `fuzz-broken-sdp.xml` — autentizovaný INVITE (stejný auth flow jako `proxy.xml`) s tělem SDP
+  nahrazeným nesmyslným textem bez `v=`/`o=`/`s=`/`m=` řádků, se správnou `Content-Length`
+  (poškozený je obsah, ne rámování zprávy).
+
+Žádný ze tří testů nezpůsobil pád ani restart PBX — `asterisk -rx "core show uptime"` potvrdil
+nepřerušený běh po všech bězích. Výsledky jednotlivě viz d) Výsledky.
+
+Spuštění:
+```
+docker exec attacker sipp -sf /scenarios/fuzz-missing-callid.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3002 -m 1 -trace_err -recv_timeout 3000
+
+docker exec attacker sipp -sf /scenarios/fuzz-long-header.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3002 -m 1 -trace_err -recv_timeout 3000
+
+docker exec attacker sipp -sf /scenarios/fuzz-broken-sdp.xml 172.28.0.10:5061 -t ln \
+  -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+  -s 3000 -au 3002 -ap 3002ab -m 1 -trace_err -recv_timeout 3000
+```
+
 ---
 
 ## d) Výsledky
@@ -221,6 +288,49 @@ Ban nastal přesně po 5. pokusu, jak odpovídá `maxretry=5` jailu `asterisk`.
   útočícího SIPp kontejneru (nové TLS spojení/autentizovaný hovor na každý pokus), ne na
   kapacitu PBX — baseline proto u těchto rate neukazuje čistě 100 % a číslo samo o sobě
   nelze interpretovat jako "to je maximum, které PBX zvládne".
+
+### Bonus: Caller ID spoofing a fuzzing — výsledky
+
+**Caller ID spoofing — log evidence**
+
+Odchozí INVITE Asterisku na registrovaný softphone oběti (`172.28.0.1:37161`), zachyceno
+`pjsip set logger on` v `/var/log/asterisk/calls` — podvržené jméno prochází beze změny,
+`P-Asserted-Identity` naopak chybí (porovnej s hlavičkami, které útočník skutečně poslal,
+výše v c)):
+
+```
+INVITE sip:3000@172.28.0.1:37161;ob SIP/2.0
+...
+From: "Banka" <sip:3002@172.28.0.10>;tag=c8e9e933-f03c-426e-9d3b-8c9292f1d4b4
+To: <sip:3000@172.28.0.1;ob>
+Contact: <sip:asterisk@172.28.0.10:5060>
+...
+```
+
+![MicroSIP: příchozí hovor v historii veden jako "Banka" / 3002](screenshots/callerid-spoof.png)
+
+**Fuzzing — výsledky**
+
+| Scénář | Vstup | Reakce Asterisku | Pád/nestabilita? |
+|---|---|---|---|
+| `fuzz-missing-callid.xml` | REGISTER bez `Call-ID` | **žádná odpověď** (SIPp: timeout) — požadavek se neobjevil ani v paketovém výpisu `pjsip set logger`, tiché zahození před úrovní transakční logiky | ne |
+| `fuzz-long-header.xml` | REGISTER s `User-Agent` 6000 znaků | `401 Unauthorized` — totožné s běžným REGISTER, žádný limit délky | ne |
+| `fuzz-broken-sdp.xml` | autentizovaný INVITE, tělo SDP bez `v=/o=/s=/m=` řádků | `400 Bad Request`, `Warning: 399 SIP "Invalid SDP time line (PJMEDIA_SDP_EINTIME)"` — PJMEDIA parser přesně určí chybějící `t=` řádek | ne |
+
+Přesná odpověď na poškozené SDP ze `/var/log/asterisk/calls`:
+
+```
+SIP/2.0 400 Bad Request
+...
+CSeq: 2 INVITE
+Warning: 399 SIP "Invalid SDP time line (PJMEDIA_SDP_EINTIME)"
+Server: Asterisk PBX 22.12.0
+```
+
+Shrnutí: Asterisk/PJSIP zvládá všechny tři druhy poškození bez pádu. Chybějící povinná
+hlavička vede k tichému zahození (žádná odpověď, žádný log záznam) — z pohledu útočníka
+nerozlišitelné od výpadku sítě. Nadměrně dlouhá hlavička je zpracována bez problému. Poškozené
+SDP je jediný případ s explicitní, specifickou chybovou odpovědí (400 + PJMEDIA diagnostika).
 
 ---
 
