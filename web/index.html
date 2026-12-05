@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Demonstrace SIP komunikace přes UDP a TLS, konfigurace Asterisku a testů Fail2ban v lokální laboratoři.">
+  <title>MKZO | Demonstrace SIP a Fail2ban</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap hero-content">
+      <p class="eyebrow">MKZO · projekt</p>
+      <h1>Advanced Sipp configuration</h1>
+      <p class="lead">
+        Demonstrace začíná konfigurací Asterisku a zachycením SIP provozu přes
+        UDP a TLS. Potom SIPp provede předem definované scénáře a v logu sledujeme,
+        jak Fail2ban reaguje na překročení nastavených prahů.
+      </p>
+      <a class="repo-link" href="https://github.com/Adyxx/MKZO-project">Zdrojový repozitář ↗</a>
+    </div>
+  </header>
+
+  <nav aria-label="Průběh prezentace">
+    <div class="wrap nav-links">
+      <a href="#uvod">Cíl</a>
+      <a href="#laborator">1. Topologie</a>
+      <a href="#konfigurace">2. Konfigurace</a>
+      <a href="#dukazy">3. Zachycený provoz</a>
+      <a href="#scenare">4. SIPp scénáře</a>
+      <a href="#bonus">5. Doplňkové testy</a>
+      <a href="#vysledky">6. Výsledky</a>
+      <a href="#zaver">Shrnutí</a>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <section id="uvod" class="intro-section">
+      <p class="step-label">Cíl demonstrace</p>
+      <h2>Co v projektu sledujeme</h2>
+      <p class="section-intro">
+        Porovnáváme, co je viditelné v SIP komunikaci přes UDP a co se změní při
+        použití TLS. V samostatné části sledujeme, zda Fail2ban zaznamená
+        opakované INVITE nebo chyby autentizace a zablokuje zdroj.
+      </p>
+      <div class="grid grid-2">
+        <article class="card concept-card">
+          <span class="concept-number">A</span>
+          <div>
+            <h3>SIP přes TLS</h3>
+            <p>Kontrolujeme TLS handshake a to, zda jsou SIP aplikační data po navázání spojení šifrovaná. RTP médium je samostatný provoz.</p>
+          </div>
+        </article>
+        <article class="card concept-card">
+          <span class="concept-number">B</span>
+          <div>
+            <h3>Události a Fail2ban</h3>
+            <p>Porovnáváme běhy s obranou zapnutou a vypnutou. Fail2ban čte události z logů a při dosažení prahu přidá zdrojovou IP do firewallového banu.</p>
+          </div>
+        </article>
+      </div>
+      <p class="takeaway">
+        <strong>Rozsah:</strong> TLS se týká důvěrnosti signalizace. Fail2ban
+        reaguje na zvolené události; výsledky platí pro tuto lokální konfiguraci.
+      </p>
+    </section>
+
+    <section id="laborator" class="step-section">
+      <p class="step-label">Krok 1</p>
+      <h2>Testovací topologie</h2>
+      <p class="section-intro">
+        Asterisk a SIPp jsou dvě služby v privátní Docker bridge síti
+        <code>172.28.0.0/24</code>. SIPp komunikuje s Asteriskem na
+        <code>172.28.0.10</code>; při testu mimo tuto síť se provoz neposílá.
+      </p>
+      <div class="flow" aria-label="Tok testovacího provozu">
+        <div class="flow-node"><span>01</span><strong>SIPp</strong><small>generuje testovací SIP zprávy</small></div>
+        <div class="flow-arrow" aria-hidden="true">→</div>
+        <div class="flow-node"><span>02</span><strong>Asterisk</strong><small>ústředna, dialplan a logy</small></div>
+        <div class="flow-arrow" aria-hidden="true">→</div>
+        <div class="flow-node"><span>03</span><strong>Fail2ban</strong><small>detekce událostí a pravidla</small></div>
+        <div class="flow-arrow" aria-hidden="true">→</div>
+        <div class="flow-node"><span>04</span><strong>iptables</strong><small>blokace zdroje v laboratoři</small></div>
+      </div>
+      <div class="grid grid-3 detail-grid">
+        <article class="card">
+          <h3>Ústředna</h3>
+          <p>Asterisk používá v laboratoři adresu <code>172.28.0.10</code>, SIP/UDP na portu <code>5060</code> a SIP/TLS na portu <code>5061</code>.</p>
+        </article>
+        <article class="card">
+          <h3>Testovací klient</h3>
+          <p>SIPp běží odděleně na adrese <code>172.28.0.20</code>. Testy míří na privátní ústřednu nebo lokální testovací cíl, ne na veřejné servery.</p>
+        </article>
+        <article class="card">
+          <h3>Hlasová média</h3>
+          <p>RTP používá rozsah UDP <code>10000–10100</code>. SIP přes TLS neznamená, že je šifrované i RTP; k tomu slouží samostatná technologie SRTP.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="konfigurace" class="step-section">
+      <p class="step-label">Krok 2</p>
+      <h2>Konfigurace použitá v demonstraci</h2>
+      <p class="section-intro">
+        Následující soubory určují SIP transporty, chování lokálního dialplanu,
+        výstup logů a limity Fail2ban. Odkazy vedou na použité soubory v repozitáři.
+      </p>
+
+      <div class="grid grid-2 config-grid">
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-config/</span>
+              <h3>pjsip.conf</h3>
+            </div>
+            <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-config/pjsip.conf">Zdrojový soubor ↗</a>
+          </div>
+          <p>Nastavuje SIP transporty, účty a endpointy. UDP naslouchá na 5060, TLS na 5061; endpointy definují kodeky a způsob směrování médií.</p>
+          <pre><code>[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+method=tlsv1_2</code></pre>
+          <p class="note">Soubor obsahuje laboratorní autentizační údaje; ukázka je proto záměrně bez hesel. Hodnota <code>media_address</code> závisí na síťovém prostředí.</p>
+        </article>
+
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-config/</span>
+              <h3>extensions.conf</h3>
+            </div>
+            <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-config/extensions.conf">Zdrojový soubor ↗</a>
+          </div>
+          <p>Dialplan určuje, kam se volání směrují. Lokální extension 3999 slouží jako automatický sink pro bezpečné ověření Fail2ban; interní linky se směrují na PJSIP endpoint.</p>
+          <pre><code>exten =&gt; 3999,1,NoOp(MKZO local test sink)
+ same =&gt; n,Verbose(1,MKZO_CALL_START ...)
+ same =&gt; n,Answer()
+ same =&gt; n,Wait(7)
+ same =&gt; n,Hangup()</code></pre>
+          <p class="note">Značka <code>MKZO_CALL_START</code> poskytuje událost, kterou počítá rate-limit filtr.</p>
+        </article>
+
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-config/</span>
+              <h3>logger.conf</h3>
+            </div>
+            <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-config/logger.conf">Zdrojový soubor ↗</a>
+          </div>
+          <p>Rozděluje výstup Asterisku do logů. Fail2ban sleduje bezpečnostní události i značky začátků hovorů.</p>
+          <pre><code>[logfiles]
+security =&gt; security
+calls =&gt; verbose</code></pre>
+        </article>
+
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-config/</span>
+              <h3>rtp.conf</h3>
+            </div>
+            <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-config/rtp.conf">Zdrojový soubor ↗</a>
+          </div>
+          <p>Omezuje UDP porty pro RTP média. Pevný rozsah zjednodušuje konfiguraci firewallu a zachytávání laboratorního provozu.</p>
+          <pre><code>[general]
+rtpstart=10000
+rtpend=10100</code></pre>
+        </article>
+      </div>
+
+      <div class="subsection-heading">
+        <span class="step-label">Automatická reakce</span>
+        <h3>Fail2ban: filtry a prahy</h3>
+      </div>
+      <div class="grid grid-2">
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-docker/fail2ban/</span>
+              <h3>jail.local</h3>
+            </div>
+            <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-docker/fail2ban/jail.local">Zdrojový soubor ↗</a>
+          </div>
+          <p>Zapíná tři jaily. Autentizační jail reaguje na 5 chyb během 10 minut; oba INVITE jaily reagují na 10 událostí během 10 sekund. Ban trvá 10 minut.</p>
+          <pre><code>[asterisk-invite-rate]
+enabled = true
+maxretry = 10
+findtime = 10s
+bantime = 10m</code></pre>
+          <p class="note">Docker gateway <code>172.28.0.1</code> je z banů vynechaná, protože přes ni přicházejí i legitimní softphony.</p>
+        </article>
+        <article class="card config-card">
+          <div class="card-heading">
+            <div>
+              <span class="file-path">asterisk-docker/fail2ban/</span>
+              <h3>Filtry Asterisk</h3>
+            </div>
+            <span class="file-link file-link-static">2 soubory</span>
+          </div>
+          <p><code>asterisk-invite-rate.conf</code> hledá značku <code>MKZO_CALL_START</code> v logu hovorů. <code>asterisk-unauth-invite.conf</code> rozpoznává příchozí SIP metodu INVITE v PJSIP protokolovém logu.</p>
+          <p class="note">Filtr neautorizovaných INVITE vyžaduje cílené PJSIP logování. To může obsahovat citlivý obsah zpráv, proto je v testu zapnuté jen dočasně.</p>
+          <div class="file-links">
+            <a href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-docker/fail2ban/asterisk-invite-rate.conf">asterisk-invite-rate.conf ↗</a>
+            <a href="https://github.com/Adyxx/MKZO-project/blob/main/asterisk-docker/fail2ban/asterisk-unauth-invite.conf">asterisk-unauth-invite.conf ↗</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="dukazy" class="step-section">
+      <p class="step-label">Krok 3</p>
+      <h2>Zachycený provoz: UDP a TLS</h2>
+      <p class="section-intro">
+        Screenshoty pocházejí z Wiresharku a MicroSIP. U každého je uvedeno,
+        kterou část komunikace zachycuje a co z ní lze vyčíst.
+      </p>
+      <div class="grid grid-2 evidence-grid">
+        <figure class="card figure-card">
+          <a href="https://github.com/Adyxx/MKZO-project/blob/main/docs/screenshots/spit-udp-rtp.png">
+            <img src="assets/spit-udp-rtp.png" alt="Wireshark zobrazuje nezašifrovaný RTP stream G.711 PCMA při testovacím hovoru přes UDP">
+          </a>
+          <figcaption><strong>UDP · RTP médium</strong> — RTP payload G.711 PCMA je zachytitelný jako nešifrovaná data. SIP TLS samo o sobě média nechrání.</figcaption>
+        </figure>
+        <figure class="card figure-card">
+          <a href="https://github.com/Adyxx/MKZO-project/blob/main/docs/screenshots/spit-tls-handshake1.png">
+            <img src="assets/spit-tls-handshake1.png" alt="Wireshark Server Hello: TLS 1.2 a vyjednaná sada šifer">
+          </a>
+          <figcaption><strong>TLS · Server Hello</strong> — screenshot ukazuje TLS 1.2 a vyjednanou sadu <code>TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</code>.</figcaption>
+        </figure>
+        <figure class="card figure-card">
+          <a href="https://github.com/Adyxx/MKZO-project/blob/main/docs/screenshots/spit-tls-handshake2.png">
+            <img src="assets/spit-tls-handshake2.png" alt="Wireshark zobrazuje certifikát serveru podepsaný lokální certifikační autoritou">
+          </a>
+          <figcaption><strong>TLS · certifikát</strong> — certifikát serveru je vystaven lokální CA „MKZO Local CA“.</figcaption>
+        </figure>
+      </div>
+      <p class="note evidence-note">Handshake lze z paketů přečíst, následná SIP aplikační data jsou šifrovaná. Samostatný screenshot TLS Encrypted Application Data zatím v repozitáři není.</p>
+    </section>
+
+    <section id="scenare" class="step-section">
+      <p class="step-label">Krok 4</p>
+      <h2>SIPp scénáře A–C</h2>
+      <p class="section-intro">
+        Každý scénář je definovaný XML souborem v repozitáři. Zde uvádíme jeho
+        účel a očekávanou SIP odpověď; úplný soubor je dostupný přes odkaz.
+      </p>
+      <div class="grid grid-3 scenario-grid">
+        <article class="card scenario-card">
+          <span class="scenario-id">A · INVITE bez autentizace</span>
+          <h3>Ověření detekce požadavku</h3>
+          <p><code>invite-unauth-probe.xml</code> odešle jeden INVITE na lokální sink a očekává výzvu 401. Opakované omezené pokusy ověřují, zda filtr zaznamená zdroj a Fail2ban ho zablokuje.</p>
+          <pre><code>&lt;send&gt; INVITE … &lt;/send&gt;
+&lt;recv response="401" /&gt;</code></pre>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/invite-unauth-probe.xml">Otevřít celý scénář ↗</a>
+        </article>
+        <article class="card scenario-card">
+          <span class="scenario-id">B · Autentizované volání</span>
+          <h3>Ověření limitu hovorů</h3>
+          <p><code>proxy-rate-probe.xml</code> projde autentizační výzvou, dokončí volání na sink 3999 a odešle BYE. Krátký průběh umožňuje bezpečně porovnat běh s jailem a bez něj.</p>
+          <pre><code>INVITE → 401 → INVITE s auth
+→ 200 → ACK → BYE → 200</code></pre>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/proxy-rate-probe.xml">Otevřít celý scénář ↗</a>
+        </article>
+        <article class="card scenario-card">
+          <span class="scenario-id">C · Chybný REGISTER</span>
+          <h3>Ověření auth jailu</h3>
+          <p><code>register-auth-failure.xml</code> odešle REGISTER, zpracuje 401 výzvu a ověří odpověď na další neplatný autentizovaný pokus. V credential-stuffing testu se scénář spouští pro omezenou sadu testovacích dvojic účtů a hesel.</p>
+          <pre><code>REGISTER → 401 challenge
+→ REGISTER s auth → 401</code></pre>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/register-auth-failure.xml">Otevřít celý scénář ↗</a>
+        </article>
+      </div>
+
+      <article class="card media-scenario">
+        <div>
+          <span class="scenario-id">Doplňková ukázka hovoru</span>
+          <h3>proxy.xml a RTP vzorek</h3>
+          <p><code>proxy.xml</code> simuluje jeden autentizovaný hovor s přehráním zvuku přes RTP; používá přiložený vzorek <code>g711a.pcap</code>. Je to demonstrační scénář, ne rate-limit benchmark.</p>
+        </div>
+        <div class="file-links">
+          <a href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/proxy.xml">proxy.xml ↗</a>
+          <a href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/g711a.pcap">g711a.pcap ↗</a>
+        </div>
+      </article>
+    </section>
+
+    <section id="bonus" class="step-section">
+      <p class="step-label">Krok 5 · bonusové scénáře</p>
+      <h2>Doplňkové scénáře: Caller ID a chybné zprávy</h2>
+      <p class="section-intro">
+        K základním scénářům přidává dokumentace test zobrazovaného jména
+        volajícího a tři jednorázové kontroly chybně formátovaných SIP zpráv.
+        Všechny běhy míří na vlastní Asterisk v lokální laboratoři.
+      </p>
+      <article class="card bonus-caller">
+        <div>
+          <span class="scenario-id">callerid-spoof.xml · vishing demonstrace</span>
+          <h3>Zobrazené jméno v MicroSIP</h3>
+          <p>V testu Asterisk přeposlal podvržené zobrazované jméno „Banka“ do MicroSIP; screenshot zachycuje příchozí hovor na telefonu. Hlavička <code>P-Asserted-Identity</code> se naopak nepředala dál, protože endpoint 3002 jí v této konfiguraci nedůvěřuje.</p>
+          <p class="note">Jde o demonstraci rizika spoofingu v izolované laboratoři, ne o doporučení vydávat se za reálnou organizaci.</p>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/callerid-spoof.xml">Zdrojový scénář ↗</a>
+        </div>
+        <a class="bonus-image" href="https://github.com/Adyxx/MKZO-project/blob/main/docs/screenshots/callerid-spoof.png">
+          <img src="assets/callerid-spoof.png" alt="Výsledek Caller ID testu v MicroSIP">
+        </a>
+      </article>
+
+      <div class="subsection-heading">
+        <span class="step-label">Fuzzing · neplatné vstupy</span>
+        <h3>Odpovědi Asterisku na chybné zprávy</h3>
+      </div>
+      <p class="section-intro">Každý fuzz scénář byl jednorázovou kontrolou konkrétního vstupu. Žádný z nich nezpůsobil pád ani restart PBX.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Scénář</th><th>Ověřovaný případ</th><th>Pozorovaná odpověď</th><th>Výsledek</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/fuzz-missing-callid.xml"><code>fuzz-missing-callid.xml</code></a></td>
+              <td>REGISTER bez povinného Call-ID</td>
+              <td>Bez odpovědi (timeout)</td>
+              <td>Zpráva byla tiše zahozena; PBX zůstala v provozu.</td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/fuzz-long-header.xml"><code>fuzz-long-header.xml</code></a></td>
+              <td>REGISTER s neobvykle dlouhou hlavičkou</td>
+              <td>401 Unauthorized</td>
+              <td>Požadavek byl zpracován bez pádu.</td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/fuzz-broken-sdp.xml"><code>fuzz-broken-sdp.xml</code></a></td>
+              <td>Autentizovaný INVITE s neplatným SDP</td>
+              <td>400 Bad Request</td>
+              <td>Asterisk vstup odmítl s diagnostikou SDP; bez restartu.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="vysledky" class="step-section">
+      <p class="step-label">Krok 6</p>
+      <h2>Výsledky porovnání s obranou a bez ní</h2>
+      <p class="section-intro">
+        Dokumentace zaznamenává dvojice běhů s obranou zapnutou a vypnutou,
+        přes TLS na portu 5061 a bez přístupu k Internetu. Tabulky uvádějí
+        počet úspěšně doručených požadavků nebo dokončených hovorů při různých
+        rychlostech.
+      </p>
+      <h3 class="results-heading">A · neautentizovaný INVITE</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Rychlost (pož./s)</th><th>Úspěšné s obranou</th><th>Úspěšné bez obrany</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>10</td><td>12 (100 %)</td></tr>
+            <tr><td>3</td><td>9</td><td>35 (97 %)</td></tr>
+            <tr><td>5</td><td>11</td><td>60 (100 %)</td></tr>
+            <tr><td>10</td><td>5</td><td>51 (43 %)</td></tr>
+            <tr><td>20</td><td>1</td><td>59 (25 %)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note results-note">S obranou zůstává počet úspěšných INVITE přibližně u prahu jailu. Při vysoké rychlosti klesá i baseline bez obrany — dokumentace upozorňuje, že zde může být limitem generátor SIPp, ne Asterisk.</p>
+
+      <h3 class="results-heading">B · autentizovaný call-rate (SPIT)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Rychlost (hovory/s)</th><th>Úspěšné s obranou</th><th>Úspěšné bez obrany</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>10 (83 %)</td><td>12 (100 %)</td></tr>
+            <tr><td>3</td><td>5 (14 %)</td><td>36 (100 %)</td></tr>
+            <tr><td>5</td><td>0 (0 %)</td><td>58 (97 %)</td></tr>
+            <tr><td>10</td><td>0 (0 %)</td><td>25 (21 %)</td></tr>
+            <tr><td>20</td><td>0 (0 %)</td><td>1 (0,4 %)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note results-note">Od 5 hovorů/s rate jail výrazně omezuje úspěšné hovory. Při nejvyšších rychlostech klesá i baseline; proto tato část sama o sobě neurčuje maximální kapacitu ústředny.</p>
+
+      <div class="grid grid-2 comparison-grid">
+        <article class="card">
+          <h3>C · REGISTER credential stuffing</h3>
+          <p>V kontrolovaném testu bylo vyzkoušeno 21 dvojic z 3 testovacích účtů a 7 testovacích hesel.</p>
+          <ul class="compact-list">
+            <li><strong>S obranou:</strong> 5 z 21 požadavků obdrželo odpověď (24 %); 16 zablokováno.</li>
+            <li><strong>Bez obrany:</strong> 21 z 21 požadavků obdrželo odpověď.</li>
+            <li>Ban nastal po páté chybě autentizace, jak stanovuje jail.</li>
+          </ul>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/sipp-scenarios/register-auth-failure.xml">Zdrojový scénář ↗</a>
+        </article>
+        <article class="card">
+          <h3>CPU · krátké měření</h3>
+          <p>Samostatná lokální sada obsahuje 22 vzorků na každou variantu: průměr CPU 2,90 % bez ochrany a 1,36 % s Fail2banem. Jde o krátké měření, nikoliv souhrn celé rate ladder testovací sady.</p>
+          <ul class="compact-list">
+            <li>Baseline: 0,77–5,56 % CPU; 106,7 MiB RAM v průměru.</li>
+            <li>Protected: 0,89–4,21 % CPU; 122,3 MiB RAM v průměru.</li>
+          </ul>
+        </article>
+      </div>
+      <div class="grid grid-2 chart-grid">
+        <figure class="card figure-card">
+          <a href="../srovnani_cpu_v2.png">
+            <img src="../srovnani_cpu_v2.png" alt="Srovnání vytížení CPU Asterisku bez ochrany a s Fail2banem">
+          </a>
+          <figcaption>Jedna krátká sada baseline/protected. Svislá značka přibližně v 5. sekundě je orientační; graf není časově spojen s rate ladder běhy.</figcaption>
+        </figure>
+        <article class="card">
+          <h3>Jak číst výsledky</h3>
+          <p>Testy ukazují, že nakonfigurované jaily omezují provoz z testovací IP po dosažení limitu. Neprokazují odolnost proti distribuovanému provozu z mnoha adres.</p>
+          <p class="note">Surové logy a měření jsou v odkazovaných souborech. Podrobná metodika a úplné výsledkové tabulky jsou v projektové dokumentaci.</p>
+          <a class="file-link" href="https://github.com/Adyxx/MKZO-project/blob/main/docs/dokumentace.md">Otevřít výsledkovou dokumentaci ↗</a>
+        </article>
+      </div>
+      <div class="data-links" aria-label="Surová měření">
+        <a href="../baseline.csv">baseline.csv</a>
+        <a href="../protected.csv">protected.csv</a>
+        <a href="../fail2ban_graf.csv">fail2ban_graf.csv</a>
+        <a href="../f2b_events.txt">f2b_events.txt</a>
+      </div>
+    </section>
+
+    <section id="zaver" class="step-section conclusion">
+      <p class="step-label">Závěr</p>
+      <h2>Shrnutí pozorování</h2>
+      <div class="grid grid-3">
+        <article class="card">
+          <span class="conclusion-mark">01</span>
+          <h3>SIP signalizace</h3>
+          <p>Ve Wiresharku je vidět TLS 1.2 handshake; po jeho dokončení je SIP aplikační provoz šifrovaný. RTP je samostatný a v ukázce zůstává čitelný.</p>
+        </article>
+        <article class="card">
+          <span class="conclusion-mark">02</span>
+          <h3>Reakce Fail2ban</h3>
+          <p>V rate-ladder bězích se počet úspěšných požadavků s obranou liší od baseline; autentizační jail zablokuje zdroj po páté chybě.</p>
+        </article>
+        <article class="card">
+          <span class="conclusion-mark">03</span>
+          <h3>Rozsah výsledků</h3>
+          <p>Rate-ladder data popisují tuto konfiguraci a tento SIPp generátor; vysoké rychlosti mohou limitovat prostředky samotného SIPp.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-content">
+      <div>
+        <strong>Provoz projektu</strong>
+        <p>Docker Compose spouští Asterisk a SIPp v izolované síti. Kompletní sestavení a konfigurace jsou dostupné v repozitáři.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Adyxx/MKZO-project/blob/main/docker-compose.yml">docker-compose.yml ↗</a>
+        <a href="https://github.com/Adyxx/MKZO-project/tree/main/asterisk-config">asterisk-config/ ↗</a>
+        <a href="https://github.com/Adyxx/MKZO-project/tree/main/asterisk-docker/fail2ban">Fail2ban konfigurace ↗</a>
+        <a href="https://github.com/Adyxx/MKZO-project/tree/main/sipp-scenarios">SIPp scénáře ↗</a>
+        <a href="https://github.com/Adyxx/MKZO-project/blob/main/README.md">README a návod ↗</a>
+      </div>
+    </div>
+    <div class="wrap footer-note">MKZO · laboratorní prezentace · Testovací scénáře jsou určeny pouze pro izolované laboratorní prostředí.</div>
+  </footer>
+</body>
+</html>
