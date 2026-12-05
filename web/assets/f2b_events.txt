@@ -1,0 +1,72 @@
+2026-12-03 16:10:18,490 fail2ban.filter         [11]: WARNING [asterisk-unauth-invite] Found a match but no valid date/time found for '2026-12-03 16:10:17'.
+2026-12-03 16:10:18,492 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:17
+2026-12-03 16:10:18,495 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:18
+2026-12-03 16:10:19,099 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:18
+2026-12-03 16:10:19,703 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:19
+2026-12-03 16:10:19,906 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:19
+2026-12-03 16:10:20,509 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:20
+2026-12-03 16:10:21,113 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:20
+2026-12-03 16:10:21,716 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:21
+2026-12-03 16:10:21,919 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:21
+2026-12-03 16:10:22,522 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-03 16:10:22
+2026-12-03 16:10:22,875 fail2ban.actions        [11]: NOTICE  [asterisk-unauth-invite] Ban 172.28.0.20
+2026-12-04 09:00:29,392 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 09:00:29
+2026-12-04 09:00:30,594 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 09:00:30
+2026-12-04 09:00:31,794 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 09:00:31
+2026-12-04 09:00:32,396 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 09:00:32
+2026-12-04 09:00:33,597 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 09:00:33
+2026-12-04 09:00:34,184 fail2ban.actions        [11]: NOTICE  [asterisk] Ban 172.28.0.20
+2026-12-04 09:01:35,002 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:32
+2026-12-04 09:01:35,603 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:35
+2026-12-04 09:01:36,204 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:35
+2026-12-04 09:01:36,404 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:36
+2026-12-04 09:01:37,206 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:36
+2026-12-04 09:01:37,406 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:37
+2026-12-04 09:01:38,207 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:37
+2026-12-04 09:01:38,408 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:38
+2026-12-04 09:01:39,209 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:38
+2026-12-04 09:01:39,410 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:01:39
+2026-12-04 09:01:39,554 fail2ban.actions        [11]: NOTICE  [asterisk-invite-rate] Ban 172.28.0.20
+2026-12-04 09:04:41,306 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:04:40
+2026-12-04 09:05:08,454 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:07
+2026-12-04 09:05:08,454 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:08
+2026-12-04 09:05:09,055 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:08
+2026-12-04 09:05:09,256 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:09
+2026-12-04 09:05:09,857 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:09
+2026-12-04 09:05:10,457 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:10
+2026-12-04 09:05:11,873 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:09
+2026-12-04 09:05:12,074 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:12
+2026-12-04 09:05:12,674 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:12
+2026-12-04 09:05:13,275 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 09:05:13
+2026-12-04 09:05:13,592 fail2ban.actions        [11]: NOTICE  [asterisk-invite-rate] Ban 172.28.0.20
+2026-12-04 18:24:24,752 fail2ban.actions        [11]: NOTICE  [asterisk-invite-rate] Ban 192.0.2.124
+2026-12-04 18:25:00,869 fail2ban.filter         [11]: WARNING [asterisk-unauth-invite] Found a match but no valid date/time found for '2026-12-04 18:25:00'.
+2026-12-04 18:25:00,873 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:00
+2026-12-04 18:25:01,476 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:01
+2026-12-04 18:25:01,680 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:01
+2026-12-04 18:25:02,283 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:02
+2026-12-04 18:25:02,886 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:02
+2026-12-04 18:25:03,489 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:03
+2026-12-04 18:25:03,695 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:03
+2026-12-04 18:25:04,298 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:04
+2026-12-04 18:25:04,902 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:04
+2026-12-04 18:25:05,114 fail2ban.filter         [11]: INFO    [asterisk-unauth-invite] Found 172.28.0.20 - 2026-12-04 18:25:05
+2026-12-04 18:25:05,735 fail2ban.actions        [11]: NOTICE  [asterisk-unauth-invite] Ban 172.28.0.20
+2026-12-04 18:32:43,128 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:32:42
+2026-12-04 18:35:59,369 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:35:59
+2026-12-04 18:35:59,973 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:35:59
+2026-12-04 18:36:00,173 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:00
+2026-12-04 18:36:00,774 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:00
+2026-12-04 18:36:01,375 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:01
+2026-12-04 18:36:01,976 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:01
+2026-12-04 18:36:02,176 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:02
+2026-12-04 18:36:02,777 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:02
+2026-12-04 18:36:03,378 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:03
+2026-12-04 18:36:03,978 fail2ban.filter         [11]: INFO    [asterisk-invite-rate] Found 172.28.0.20 - 2026-12-04 18:36:03
+2026-12-04 18:36:04,414 fail2ban.actions        [11]: NOTICE  [asterisk-invite-rate] Ban 172.28.0.20
+2026-12-04 18:37:16,967 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 18:37:16
+2026-12-04 18:37:18,168 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 18:37:17
+2026-12-04 18:37:19,369 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 18:37:18
+2026-12-04 18:37:19,970 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 18:37:19
+2026-12-04 18:37:21,171 fail2ban.filter         [11]: INFO    [asterisk] Found 172.28.0.20 - 2026-12-04 18:37:20
+2026-12-04 18:37:21,196 fail2ban.actions        [11]: NOTICE  [asterisk] Ban 172.28.0.20
