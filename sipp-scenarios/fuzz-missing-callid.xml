@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- ================================================================
+     Fuzzing probe #1: REGISTER with NO Call-ID header at all.
+
+     Call-ID is mandatory per RFC 3261 (section 8.1.1.4) and used for
+     transaction/dialog matching. This deliberately omits it (no line,
+     no [call_id] keyword anywhere) to see whether Asterisk rejects it
+     cleanly (400 Bad Request / silent drop) or mishandles it.
+
+     One-shot, unauthenticated - the point is the malformed syntax, not
+     a real REGISTER attempt.
+
+     Run:
+       docker exec attacker sipp \
+         -sf /scenarios/fuzz-missing-callid.xml 172.28.0.10:5061 -t ln \
+         -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+         -s 3002 -m 1 -trace_err -recv_timeout 3000
+     ================================================================ -->
+
+<scenario name="Fuzz: REGISTER missing Call-ID">
+  <send retrans="500">
+    <![CDATA[
+
+      REGISTER sip:[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      Max-Forwards: 70
+      From: <sip:[service]@[local_ip]>;tag=[call_number]
+      To: <sip:[service]@[remote_ip]>
+      CSeq: 1 REGISTER
+      Contact: <sip:[service]@[local_ip]:[local_port];transport=[transport]>
+      Expires: 60
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <recv response="400" optional="true" />
+  <recv response="401" optional="true" />
+  <recv response="100" optional="true" />
+</scenario>

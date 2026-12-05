@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- ================================================================
+     Fuzzing probe #3: authenticated INVITE with a deliberately
+     broken SDP body (no v=/o=/s=/m= lines, just garbage text), but a
+     correct Content-Length so the framing itself is valid - only the
+     SDP content is malformed.
+
+     Goes through the full auth challenge (like proxy.xml) so the
+     broken body actually reaches Asterisk's SDP/media negotiation
+     code, instead of being rejected by the 401 challenge before any
+     body is even looked at.
+
+     One-shot, no ACK is sent for a non-2xx final response (this is a
+     diagnostic probe, not a protocol-clean call) - the point is only
+     to observe which response code Asterisk returns for malformed
+     SDP (400 Bad Request / 488 Not Acceptable Here / silently 200 and
+     ignore media / something else).
+
+     Run:
+       docker exec attacker sipp \
+         -sf /scenarios/fuzz-broken-sdp.xml 172.28.0.10:5061 -t ln \
+         -tls_cert /scenarios/attacker.crt -tls_key /scenarios/attacker.key \
+         -s 3000 -au 3002 -ap 3002ab -m 1 -trace_err -recv_timeout 3000
+     ================================================================ -->
+
+<scenario name="Fuzz: authenticated INVITE with broken SDP">
+
+  <send retrans="500">
+    <![CDATA[
+
+      INVITE sip:[service]@[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      Max-Forwards: 70
+      From: "fuzz-attacker" <sip:3002@[local_ip]:[local_port]>;tag=[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>
+      Call-ID: [call_id]
+      CSeq: 1 INVITE
+      Contact: <sip:3002@[local_ip]:[local_port];transport=[transport]>
+      Subject: MKZO broken-SDP fuzz probe
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      this is not sdp at all
+      no v=/o=/s=/m= lines, just garbage
+      1234567890 !@#$%^&*()
+
+    ]]>
+  </send>
+
+  <recv response="100" optional="true" />
+  <recv response="401" auth="true" />
+
+  <send>
+    <![CDATA[
+
+      ACK sip:[service]@[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      Max-Forwards: 70
+      From: "fuzz-attacker" <sip:3002@[local_ip]:[local_port]>;tag=[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>[peer_tag_param]
+      Call-ID: [call_id]
+      CSeq: 1 ACK
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <send retrans="500">
+    <![CDATA[
+
+      INVITE sip:[service]@[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      Max-Forwards: 70
+      From: "fuzz-attacker" <sip:3002@[local_ip]:[local_port]>;tag=[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>
+      Call-ID: [call_id]
+      CSeq: 2 INVITE
+      [authentication]
+      Contact: <sip:3002@[local_ip]:[local_port];transport=[transport]>
+      Subject: MKZO broken-SDP fuzz probe
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      this is not sdp at all
+      no v=/o=/s=/m= lines, just garbage
+      1234567890 !@#$%^&*()
+
+    ]]>
+  </send>
+
+  <recv response="100" optional="true" />
+  <recv response="180" optional="true" />
+  <recv response="183" optional="true" />
+  <recv response="400" optional="true" />
+  <recv response="415" optional="true" />
+  <recv response="488" optional="true" />
+  <recv response="500" optional="true" />
+  <recv response="200" optional="true" />
+
+</scenario>
